@@ -1,4 +1,5 @@
-#!/usr/bin/python
+#!/usr/bin/python3
+
 import os
 import sys
 import ssl
@@ -11,9 +12,10 @@ import datetime
 import tornado.ioloop
 import tornado.web
 import tornado.websocket
+import tornado.log
 
 log = logging.getLogger(__name__)
-
+tornado.log.enable_pretty_logging()
 
 # Tornado server settings
 settings = {
@@ -41,7 +43,7 @@ class FarPiStateHandler(tornado.websocket.WebSocketHandler):
     clients = []
 
     def open(self):
-        """ Called when ever a new websocket connection is opened.
+        """ Called when ever a new WebSocket connection is opened.
 
         Send a copy of the HAL state as soon as the connection opens.
         :return:
@@ -51,11 +53,11 @@ class FarPiStateHandler(tornado.websocket.WebSocketHandler):
         self.write_message(self.gather_state())
 
     def on_message(self, message):
-        """ Called when a websocket message is received by the server.
+        """ Called when a WebSocket message is received by the server.
 
         Messages from FarPi clients are assumed to be RPC calls into the HAL.
         This is the kick-off point for dispatching that call.
-        :param message: Websocket message contents
+        :param message: WebSocket message contents
         :return:
         """
         global application
@@ -76,7 +78,7 @@ class FarPiStateHandler(tornado.websocket.WebSocketHandler):
                 self.broadcast_state()
 
     def on_close(self):
-        """ Close a websocket connection. Removes the instance from the client list so updates
+        """ Close a WebSocket connection. Removes the instance from the client list so updates
         are no longer sent.
 
         :return:
@@ -85,7 +87,7 @@ class FarPiStateHandler(tornado.websocket.WebSocketHandler):
         FarPiStateHandler.clients.remove(self)
 
     def check_origin(self, origin):
-        """ Note that this is probably a secutiry risk - this over-ride allows any origin URL
+        """ Note that this is probably a security risk - this over-ride allows any origin URL
         """
         return True
 
@@ -243,12 +245,13 @@ if __name__ == "__main__":
         exit()
 
     ssl_ctx = None
-    if hasattr(application, "cert") and hasattr(application, "key"):
-        ssl_ctx = ssl_config(application.cert, application.key)
+    if hasattr(application, "certificate") and hasattr(application, "key"):
+        print("Using TLS")
+        ssl_ctx = ssl_config(application.certificate, application.key)
         settings["ssl_options"] = ssl_ctx
 
-    # If the application has the http flag set, then setup the HTTP based state handler, otherwise use websockets
-    if hasattr(application, "http") and application.http:
+    # If the application has the http flag set, then set up the HTTP based state handler, otherwise use websockets
+    if hasattr(application, "http") and application.http is True:
         print("Using HTTP state handler")
         urls = [(r"/farpi", HTTPStateHandler)]
     else:
@@ -298,4 +301,4 @@ if __name__ == "__main__":
         if isinstance(application.hal, list):
             [hal.clean_up() for hal in application.hal]
         else:
-            application.hal.claen_up()
+            application.hal.clean_up()

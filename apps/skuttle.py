@@ -8,7 +8,10 @@ refresh_ms = 500
 # Create the HAL object that interfaces with the hardware
 hal = SkuttleHAL()
 ui = "skuttle"
-http = True
+http = False
 
 # Name of the application, used when the launcher is scanning the network
 name = "Skuttle"
+
+certificate = "./server.crt"
+key = "./server.key"

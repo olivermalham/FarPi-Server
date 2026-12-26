@@ -51,7 +51,7 @@ class DisplayHATMini(HALComponent):
         self.i = 0
         self._assets_folder = assets
         self._background = pygame.image.load(f"{self._assets_folder}/background.png").convert()
-        # self._font = pygame.font.SysFont(pygame.font.get_default_font(), 50)
+        self._font = pygame.font.SysFont(pygame.font.get_default_font(), 50)
 
     def _init_display(self):
         os.putenv('SDL_VIDEODRIVER', 'dummy')
@@ -74,8 +74,8 @@ class DisplayHATMini(HALComponent):
     def refresh(self, hal):
         # TODO: Draw everything in the screen buffer
         self._screen.blit(self._background, (0, 0))
-        # img = self._font.render('hello', True, (255, 255, 255))
-        # self._screen.blit(pygame.transform.rotate(self._background, 90), (self._background.get_width()/2, self._background.get_height()/2))
+        img = self._font.render('hello', True, (255, 255, 255))
+        self._screen.blit(pygame.transform.rotate(img, 90), (self._background.get_width()/2, self._background.get_height()/2))
         # self._dhm.screen.blit(self._screen, (0, 0))
-        # Draw the demo effect
+        self._screen.blit(self._background, (0, 0))
         self._updatefb()

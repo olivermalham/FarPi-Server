@@ -6,7 +6,7 @@ class FarPi extends HTMLElement {
     // State attribute is populated by JSON decoding server response
     state = {}
 
-    // Web-socket connection to the server
+    // WebSocket connection to the server
     socket = undefined
 
     // If true, use HTTP for communication with the server, rather than websockets
@@ -56,7 +56,7 @@ class FarPi extends HTMLElement {
         setTimeout(farPiRoot.fetch_state, 100);
     }
 
-    // Opens a websocket connection to the server, sets up the message handler and finds and configures all
+    // Opens a WebSocket connection to the server, sets up the message handler and finds and configures all
     // FarPi child elements in the DOM
     connectedCallback() {
         setTimeout(() => {
@@ -113,7 +113,7 @@ class FarPi extends HTMLElement {
             }
         }
 
-        // Handler for the websocket closing. Just kills the heartbeat animations
+        // Handler for the WebSocket closing. Just kills the heartbeat animations
         this.socket.onclose = (e) => {
             let heartbeat = document.getElementsByTagName("farpi-heartbeat")[0];
             heartbeat.disconnected();

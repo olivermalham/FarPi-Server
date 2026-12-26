@@ -70,7 +70,7 @@ def draw_crosshair(frame):
     width_cen = int(width/2)
     height_cen = int(height/2)
 
-    # Main cross hair lines
+    # Main crosshair lines
     cv2.line(frame, (height_cen, 0), (height_cen, width), (0, 255, 0), 1)
     cv2.line(frame, (0, width_cen), (height, width_cen), (0, 255, 0), 1)
 
