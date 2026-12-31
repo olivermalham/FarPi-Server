@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find robots</title>
+<!--
+  Scans an IPv4 range for robots serving GET https://<address>:8888/farpi
+
+  Expected response (JSON):
+    { "name": "...", "url": "...", "status": "...", "description": "..." }
+  "url" may be absolute, or relative to the endpoint (for example "/").
+
+  Each robot must:
+    - send "Access-Control-Allow-Origin: *" on /farpi
+    - present a certificate this browser trusts for the robot's IP address
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --ground: light-dark(#dde4e2, #18211f);
+    --panel:  light-dark(#f8faf9, #24302e);
+    --ink:    light-dark(#13201e, #e8efed);
+    --muted:  light-dark(#485956, #a6b5b2);
+    --line:   light-dark(#a9b7b3, #465754);
+    --start:  #1f7a3d;
+    --stop:   #b3261e;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: clamp(1rem, 4vw, 2.5rem);
+    background: var(--ground);
+    color: var(--ink);
+    font: 1rem/1.5 system-ui, sans-serif;
+  }
+
+  main { max-width: 72rem; margin: 0 auto; }
+
+  h1, h2 {
+    margin: 0;
+    font-family: Bahnschrift, "DIN Alternate", system-ui, sans-serif;
+    line-height: 1.2;
+  }
+  h1 { font-size: 1.75rem; margin-bottom: 1rem; }
+  h2 { font-size: 1.375rem; overflow-wrap: anywhere; }
+
+  form { display: flex; gap: 0.5rem; max-width: 32rem; }
+
+  input, button {
+    min-height: 3rem;
+    border-radius: 3px;
+    font: inherit;
+    font-size: 1.125rem;
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 0 0.875rem;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  button {
+    min-width: 6.5rem;
+    border: 0;
+    background: var(--start);
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .scanning button { background: var(--stop); }
+
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+  progress {
+    display: block;
+    width: 100%;
+    max-width: 32rem;
+    height: 0.375rem;
+    margin-top: 0.75rem;
+    accent-color: var(--start);
+    visibility: hidden;
+  }
+  .scanning progress { visibility: visible; }
+
+  #summary { margin: 0.5rem 0 1.25rem; color: var(--muted); }
+
+  #robots {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    gap: 0.75rem;
+  }
+
+  .tile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    min-height: 9rem;
+    padding: 1rem 1.125rem;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--panel);
+    color: inherit;
+    text-decoration: none;
+  }
+  .tile:hover { border-color: var(--ink); }
+  .tile p { margin: 0; font-size: 0.9375rem; color: var(--muted); overflow-wrap: anywhere; }
+  .tile .meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 1rem;
+    margin-top: auto;
+    padding-top: 0.5rem;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .tile .status { font-weight: 600; }
+
+  details { margin-top: 1.5rem; max-width: 44rem; }
+  summary { cursor: pointer; }
+  details p { color: var(--muted); }
+  details ul { margin: 0; padding: 0; list-style: none; }
+  details li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    padding: 0.375rem 0;
+    border-top: 1px solid var(--line);
+  }
+  details a { min-width: 9rem; color: inherit; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FarPi Device Scanner</h1>
+
+  <form id="controls">
+    <input id="range" value="192.168.1.0/24" aria-label="Address range"
+           autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="scan">Scan</button>
+  </form>
+  <progress id="progress" value="0" aria-label="Scan progress"></progress>
+  <p id="summary" role="status">Scan the range to list the robots on it.</p>
+
+  <div id="robots"></div>
+
+  <details id="problems" hidden>
+    <summary></summary>
+    <p>Open an address to check it. If the browser shows a certificate warning,
+       accept it, then scan again.</p>
+    <ul></ul>
+  </details>
+</main>
+
+<template id="tile">
+  <a class="tile" target="_blank" rel="noopener">
+    <h2></h2>
+    <p></p>
+    <span class="meta"><span class="status"></span><span class="address"></span></span>
+  </a>
+</template>
+
+<script>
+"use strict";
+
+const PORT = 8888;
+const PATH = "/farpi-server";
+const MAX_ADDRESSES = 4096;  // a /20
+
+// An address that has not answered after this long is treated as unused. Keep it below
+// 3 s: Linux then reports an unused address as an error, like a refused connection.
+const RESPONSE_MS = 2500;
+
+// Chromium allows 256 sockets in total, uses two for each address that does not answer,
+// and does not release them when a request is aborted. Exceeding the limit makes a scan
+// miss robots. Requests are therefore never aborted, and count until they really finish.
+const MAX_PENDING = 120;          // all scans
+const MAX_PENDING_PER_SCAN = 80;  // leaves room for another scan after a wrong range
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+let pending = 0;     // unfinished requests, including those from earlier scans
+let current = null;  // the scan whose results are on screen
+
+/** Expand "a.b.c.d/n" to its host addresses. A bare address is treated as /32. */
+function parseRange(text) {
+  const match = text.trim().match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)(?:\/(\d+))?$/);
+  const octets = match?.slice(1, 5).map(Number);
+  const prefix = Number(match?.[5] ?? 32);
+  if (!match || octets.some(o => o > 255) || prefix > 32) {
+    throw new Error("Enter a range such as 192.168.1.0/24.");
+  }
+  const size = 2 ** (32 - prefix);
+  if (size > MAX_ADDRESSES) {
+    throw new Error(`That range has ${size.toLocaleString()} addresses. Use /20 or smaller.`);
+  }
+  const address = octets.reduce((n, octet) => n * 256 + octet, 0);
+  const network = address - address % size;
+  // Skip the network and broadcast addresses, which /31 and /32 do not have.
+  const skip = size > 2 ? 1 : 0;
+  return Array.from({ length: size - 2 * skip }, (_, i) => {
+    const n = network + skip + i;
+    return [24, 16, 8, 0].map(shift => Math.floor(n / 2 ** shift) % 256).join(".");
+  });
+}
+
+/** Resolves to { robot }, { problem }, or {} if nothing is there. */
+async function probe(address) {
+  const endpoint = `https://${address}:${PORT}${PATH}`;
+  const options = { cache: "no-store", credentials: "omit" };
+  const started = performance.now();
+
+  let response;
+  try {
+    response = await fetch(endpoint, options);
+  } catch {
+    if (performance.now() - started > RESPONSE_MS) return {};
+    // Browsers hide the reason for a failure. A no-cors request ignores CORS, so if
+    // it succeeds the header is missing; otherwise the connection itself failed.
+    const reachable = await fetch(endpoint, { ...options, mode: "no-cors" })
+      .then(() => true, () => false);
+    return { problem: reachable
+      ? "Responded without an Access-Control-Allow-Origin header"
+      : "Connection refused, or certificate not trusted" };
+  }
+  if (!response.ok) return { problem: `Responded with HTTP ${response.status}` };
+
+  try {
+    const { name, url, status, description } = await response.json();
+    if (typeof name !== "string" || typeof url !== "string") throw new TypeError();
+    const target = new URL(url, endpoint);
+    if (!["http:", "https:"].includes(target.protocol)) throw new TypeError();
+    return { robot: { name, status, description, url: target.href } };
+  } catch {
+    return { problem: "Responded, but not with a valid robot description" };
+  }
+}
+
+function addTile(address, robot) {
+  const tile = $("tile").content.cloneNode(true).firstElementChild;
+  tile.href = robot.url;
+  tile.querySelector("h2").textContent = robot.name;
+  tile.querySelector("p").textContent = robot.description ?? "";
+  tile.querySelector(".status").textContent = robot.status ?? "";
+  tile.querySelector(".address").textContent = address;
+  $("robots").append(tile);
+}
+
+function addProblem(address, problem) {
+  const link = Object.assign(document.createElement("a"), {
+    href: `https://${address}:${PORT}${PATH}`,
+    target: "_blank",
+    rel: "noopener",
+    textContent: address,
+  });
+  const item = document.createElement("li");
+  item.append(link, problem);
+  $("problems").querySelector("ul").append(item);
+}
+
+/** Probe one address. Resolves once it has answered or RESPONSE_MS has passed. */
+async function check(scan, address) {
+  pending++;
+  scan.pending++;
+  const request = probe(address).then(({ robot, problem }) => {
+    pending--;
+    scan.pending--;
+    if (scan !== current || scan.stopped) return;
+    if (robot) { scan.robots++; addTile(address, robot); }
+    if (problem) { scan.problems++; addProblem(address, problem); }
+    if (!scan.running) showResult(scan);  // a slow robot answered after the scan ended
+  });
+  await Promise.race([request, sleep(RESPONSE_MS)]);
+  if (scan === current) $("progress").value++;
+}
+
+async function runScan(scan, addresses) {
+  const checks = [];
+  for (const address of addresses) {
+    const waitingSince = performance.now();
+    while (pending >= MAX_PENDING || scan.pending >= MAX_PENDING_PER_SCAN) {
+      await sleep(50);
+      if (scan.stopped) return;
+      if (performance.now() - waitingSince > 5000) {
+        $("summary").textContent = "Waiting for unanswered addresses to time out. " +
+          "If this continues, check that this device is on that network.";
+      }
+    }
+    checks.push(check(scan, address));
+  }
+  await Promise.all(checks);
+  if (!scan.stopped) finish(scan);
+}
+
+function finish(scan) {
+  scan.running = false;
+  document.body.classList.remove("scanning");
+  $("scan").textContent = "Scan";
+  showResult(scan);
+}
+
+function showResult({ stopped, robots, problems }) {
+  const count = robots === 0 ? "No robots" : robots === 1 ? "1 robot" : `${robots} robots`;
+  $("summary").textContent = `${stopped ? "Scan stopped. " : ""}${count} found.`;
+  $("problems").querySelector("summary").textContent =
+    `${problems} ${problems === 1 ? "address" : "addresses"} could not be read`;
+  $("problems").hidden = problems === 0;
+  $("problems").open = robots === 0;
+}
+
+$("controls").addEventListener("submit", event => {
+  event.preventDefault();
+  if (current?.running) {
+    current.stopped = true;
+    finish(current);
+    return;
+  }
+
+  let addresses;
+  try {
+    addresses = parseRange($("range").value);
+  } catch (error) {
+    $("summary").textContent = error.message;
+    return;
+  }
+
+  current = { running: true, stopped: false, pending: 0, robots: 0, problems: 0 };
+  document.body.classList.add("scanning");
+  $("scan").textContent = "Stop";
+  $("progress").max = addresses.length;
+  $("progress").value = 0;
+  $("summary").textContent = `Scanning ${addresses.length.toLocaleString()} ` +
+    `${addresses.length === 1 ? "address" : "addresses"}.`;
+  $("robots").replaceChildren();
+  $("problems").hidden = true;
+  $("problems").querySelector("ul").replaceChildren();
+  runScan(current, addresses);
+});
+</script>
+</body>
+</html>

@@ -93,7 +93,7 @@ class FarPiCameraMultipart extends FarPiElement {
 
         // If no FarPi server specified, default to same as the webserver
         if(!this.source){
-            this.source = `http://${window.location.hostname}:8080/stream`;
+            this.source = `https://${window.location.hostname}:8080/stream`;
             console.log("Defaulting FarPiCameraMultipart Address to " + this.source);
         }
 

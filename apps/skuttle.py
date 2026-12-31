@@ -12,6 +12,7 @@ http = False
 
 # Name of the application, used when the launcher is scanning the network
 name = "Skuttle"
+description = "Hexapod toy with video feed and joypad support"
 
 certificate = "./server.crt"
 key = "./server.key"

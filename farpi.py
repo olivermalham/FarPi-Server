@@ -32,6 +32,11 @@ paths = {}
 # The TCP/IP Port number that the server will listen on
 port = 8888
 
+class FarPi(tornado.web.RequestHandler):
+    def get(self):
+        self.set_header("Access-Control-Allow-Origin", "*")
+        self.write({"name": application.name, "url": "/", "status": "Idle",
+                    "description": application.description})
 
 class FarPiStateHandler(tornado.websocket.WebSocketHandler):
     """ Core of the FarPi system
@@ -258,26 +263,24 @@ if __name__ == "__main__":
         print("Using websocket state handler")
         urls = [(r"/farpi", FarPiStateHandler)]
 
+    urls += [(r"/farpi-server", FarPi)]
+
     if hasattr(application, "ui"):
         print("UI Enabled, setting up URLS...")
         urls += [
             (r"/core/(.*)", tornado.web.StaticFileHandler,
-             dict(path=settings['static_path'] + 'core/',
-                  default_filename='streams/webrtc/index.html')),
+             dict(path=settings['static_path'] + 'core/')), # default_filename='streams/webrtc/index.html'
             (r"/HUD/(.*)", tornado.web.StaticFileHandler,
-             dict(path=settings['static_path'] + 'HUD/',
-                  default_filename='streams/webrtc/index.html')),
+             dict(path=settings['static_path'] + 'HUD/')), # default_filename='streams/webrtc/index.html')),
             (r"/css/(.*)", tornado.web.StaticFileHandler,
-             dict(path=settings['static_path'] + application.ui + '/css/',
-                  default_filename='streams/webrtc/index.html')),
+             dict(path=settings['static_path'] + application.ui + '/css/')), # default_filename='streams/webrtc/index.html')
             (r"/js/(.*)", tornado.web.StaticFileHandler,
-             dict(path=settings['static_path'] + application.ui + '/js/',
-                  default_filename='streams/webrtc/index.html')),
+             dict(path=settings['static_path'] + application.ui + '/js/')),
         ]
 
     urls += [(r"/(.*)", tornado.web.StaticFileHandler,
               dict(path=settings['static_path'] + application.ui,
-                   default_filename='streams/webrtc/index.html'))]
+                   default_filename='index.html'))]
 
     # Create the Tornado application, start it listening on the configured port
     app = tornado.web.Application(urls, **settings)
